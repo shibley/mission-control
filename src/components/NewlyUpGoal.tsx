@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useNow } from "./RenderNow";
 import type { GoalRow, GoalStep, GoalWindow, NewlyUpGoal } from "@/lib/newlyupGoal";
 
 // Goal panel at the top of /newlyup (Shib 2026-11-19): 10 paying clients = proof, then 100; Dec 3 checkpoint = 3+.
@@ -79,7 +80,7 @@ function FunnelRow({ r }: { r: GoalRow }) {
 export default function NewlyUpGoalPanel({ goal }: { goal: NewlyUpGoal | null | undefined }) {
   const [win, setWin] = useState<GoalWindow>("7");
   const [open, setOpen] = useState<Record<string, boolean>>({ funnel: true });
-  const [now] = useState(() => Date.now());
+  const now = useNow();
   const toggle = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }));
 
   if (goal === undefined) return null; // snapshot predates the panel

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import NewlyUpGoalPanel from "./NewlyUpGoal";
+import { RenderNowProvider } from "./RenderNow";
 import NewlyUpEmailPanel from "./NewlyUpEmail";
 import { LeadBoard, LiveOutboxProvider, OutboxPanel, useLiveOutbox } from "./NewlyUpBoard";
 import type { DashboardData } from "@/lib/source";
@@ -73,7 +74,7 @@ function when(iso?: string | null) {
 
 const EMPTY: import("@/lib/newlyup").OutboxItem[] = [];
 
-export default function NewlyUp({ initial }: { initial: DashboardData }) {
+export default function NewlyUp({ initial, renderedAt }: { initial: DashboardData; renderedAt: number }) {
   const t = (initial.snapshot as { newlyupTab?: import("@/lib/newlyup").NewlyUpTab } | null)?.newlyupTab;
   const [tab, setTab] = useState<"board" | "details">("board");
   // Card actions + the 5s status poll patch this list in place (NewlyUpBoard useLiveOutbox): tab count, header count,
@@ -89,6 +90,7 @@ export default function NewlyUp({ initial }: { initial: DashboardData }) {
   const byStage = leadList.reduce<Record<string, typeof leadList>>((a, l) => ((a[l.stage] ||= []).push(l), a), {});
 
   return (
+    <RenderNowProvider at={renderedAt}>
     <main className="mx-auto max-w-6xl space-y-4 p-3 text-white [overflow-wrap:anywhere] sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -340,5 +342,6 @@ export default function NewlyUp({ initial }: { initial: DashboardData }) {
       </div>
       {t.error ? <p className="text-xs text-rose-300">{t.error}</p> : null}
     </main>
+    </RenderNowProvider>
   );
 }

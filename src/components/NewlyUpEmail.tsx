@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useNow } from "./RenderNow";
 import type { EmailCampaignRow, EmailWin, NewlyUpEmail, ReplySplit } from "@/lib/newlyupEmail";
 
 // Email panel under the Goal panel on /newlyup (Shib 2026-11-20). Per Instantly campaign: settings + today's sends,
@@ -144,7 +145,7 @@ function Campaign({ c, now }: { c: EmailCampaignRow; now: number }) {
 
 export default function NewlyUpEmailPanel({ email }: { email: NewlyUpEmail | null | undefined }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [now] = useState(() => Date.now());
+  const now = useNow();
   const toggle = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }));
 
   if (email === undefined) return null; // snapshot predates the panel

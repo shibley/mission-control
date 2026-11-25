@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
+import { useNow } from "./RenderNow";
 import type { LeadMsg, NewlyUpLead, OutboxItem } from "@/lib/newlyup";
 
 // Lead board + approval queue for /newlyup (Shib "go dashboard", 2026-11-18). Drafts live in freesite.db `outbox`;
@@ -209,6 +210,7 @@ function DraftCard({
   const live = useContext(LiveOutbox);
   const [text, setText] = useState(item.text);
   const [busy, setBusy] = useState<CardAction | null>(null);
+  const now = useNow();
   const [err, setErr] = useState<string | null>(null);
   // The row's words changed under us (approve with an edit, Undo, a refresh): show them.
   useEffect(() => setText(item.text), [item.text]);
@@ -282,7 +284,7 @@ function DraftCard({
       {label}
     </button>
   );
-  const due = !item.send_at || Date.parse(item.send_at) <= Date.now() + 60_000;
+  const due = !item.send_at || Date.parse(item.send_at) <= now + 60_000;
   const statusLine =
     item.status === "approved" || (item.status === "scheduled" && due) ? (
       <span className="text-sky-200">Approved — sending within a minute</span>

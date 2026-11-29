@@ -47,7 +47,7 @@ type Db = {
 // C4 was loaded 2026-11-19; a view of a C4 preview before then is our own build check.
 const C4_START = "2026-11-19T17:00:00Z";
 const WARM_EMAIL = ["buy", "positive", "price", "question"];
-const PAST = ["preview-sent", "engaged", "price-quoted", "won"];
+const PAST = ["preview-sent", "engaged", "price-quoted", "free-kept", "upgraded", "won"];
 const REPLIED = ["replied", "preview-built", ...PAST];
 
 function readJson<T>(p: string): T | null {

@@ -23,6 +23,7 @@ const COLUMNS = [
   "Preview built",
   "Preview sent",
   "Price quoted",
+  "Kept free",
   "Card saved / won",
   "Live",
 ] as const;
@@ -30,7 +31,8 @@ type Column = (typeof COLUMNS)[number] | "Lost / Later";
 
 export function boardColumn(l: NewlyUpLead): Column {
   if (l.live) return "Live";
-  if (l.stage === "won" || /^card saved/i.test(l.next_action || ""))
+  // free-site offer (freesite lib/free-offer.mjs, from 2026-12-02): kept free at newlyup.com/p/, or upgraded to paid.
+  if (l.stage === "won" || l.stage === "upgraded" || /^card saved/i.test(l.next_action || ""))
     return "Card saved / won";
   return (
     (
@@ -41,6 +43,7 @@ export function boardColumn(l: NewlyUpLead): Column {
         "preview-built": "Preview built",
         "preview-sent": "Preview sent",
         "price-quoted": "Price quoted",
+        "free-kept": "Kept free",
       } as Record<string, Column>
     )[l.stage] ?? "Lost / Later"
   );

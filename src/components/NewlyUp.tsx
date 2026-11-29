@@ -25,7 +25,7 @@ const FB_STYLE: Record<string, string> = {
   lead: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
 };
 
-const STAGES = ["new", "replied", "preview-built", "preview-sent", "engaged", "price-quoted", "won", "later", "lost"];
+const STAGES = ["new", "replied", "preview-built", "preview-sent", "engaged", "price-quoted", "free-kept", "upgraded", "won", "later", "lost"];
 const STAGE_STYLE: Record<string, string> = {
   new: "bg-sky-500/15 text-sky-300 ring-sky-500/30",
   replied: "bg-white/10 text-white/60 ring-white/15",
@@ -33,6 +33,8 @@ const STAGE_STYLE: Record<string, string> = {
   "preview-sent": "bg-violet-500/15 text-violet-300 ring-violet-500/30",
   engaged: "bg-amber-500/15 text-amber-300 ring-amber-500/30",
   "price-quoted": "bg-amber-500/15 text-amber-300 ring-amber-500/30",
+  "free-kept": "bg-teal-500/15 text-teal-300 ring-teal-500/30",
+  upgraded: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
   won: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
   later: "bg-white/10 text-white/40 ring-white/15",
   lost: "bg-rose-500/15 text-rose-300 ring-rose-500/30",

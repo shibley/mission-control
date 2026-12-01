@@ -23,17 +23,27 @@ export type GoalRow = {
 export type GoalWindow = "7" | "30" | "all";
 
 export type NewlyUpGoal = {
-  /** Active non-probe Stripe subs (project=freesite). null when Stripe has never been read. */
+  /** Clients (Shib 2026-11-30: a client counts once their card is saved): billing + card saved, go-live pending.
+   * null when Stripe has never been read. */
   paying: number | null;
+  /** Of those, active non-probe Stripe subs (project=freesite). */
+  billing?: number | null;
+  /** Of those, a completed setup checkout (card saved) with no active sub yet. */
+  cardPending?: number | null;
+  /** Billed MRR: active subs per month. */
   mrr: number | null;
-  /** created dates of active subs, for the pace line. */
+  /** Billed + what go-live will bill the card-saved clients (offer intro price, e.g. bf29 $29). */
+  committedMrr?: number | null;
+  /** Same after every intro offer ends (plan price). */
+  committedFullMrr?: number | null;
+  /** When each client counted (sub created, or card saved), for the pace line. */
   payingDates: string[];
   stripeAt: string | null;
   stripeError: string | null;
   instantlyAt: string | null;
   instantlyError: string | null;
   funnel: Record<GoalWindow, GoalRow[]>;
-  clients: { name: string; source: string; since: string; amount: number | null; note: string | null }[];
+  clients: { name: string; source: string; since: string; amount: number | null; note: string | null; pending?: boolean }[];
   warm: { name: string; source: string; stage: string; at: string | null }[];
   /** First Newly Up lead, the start of the "since start" pace. */
   startedAt: string | null;
@@ -82,7 +92,7 @@ export function newlyupGoal(ROOT: string, nowMs = Date.now()): NewlyUpGoal | nul
     const leads = db
       .prepare(
         `select l.id, l.key, coalesce(nullif(l.business,''), l.contact_name, l.key) name, l.source, l.stage,
-           l.created_at, l.updated_at, l.preview_slug, l.website,
+           l.created_at, l.updated_at, l.preview_slug, l.website, l.email, l.fb_page,
            exists(select 1 from lead_events where lead_id = l.id and direction = 'in' and kind <> 'reaction') replied_ev,
            l.preview_slug is not null and (
              exists(select 1 from lead_events where lead_id = l.id and direction = 'out'
@@ -112,6 +122,8 @@ export function newlyupGoal(ROOT: string, nowMs = Date.now()): NewlyUpGoal | nul
           created: String(r.created_at),
           slug: r.preview_slug == null ? null : String(r.preview_slug),
           website: r.website == null ? null : String(r.website),
+          email: r.email == null ? null : String(r.email).toLowerCase(),
+          fbPage: r.fb_page == null ? null : String(r.fb_page),
           paidAt: paid ? String(r.billed_at ?? r.updated_at) : null,
           lastAt: r.last_at == null ? null : String(r.last_at),
           replied,
@@ -141,19 +153,23 @@ export function newlyupGoal(ROOT: string, nowMs = Date.now()): NewlyUpGoal | nul
       .all();
 
     // Stripe ref → source + matching lead. fb:<slug-ish> matches a lead by key/preview slug/token subset.
-    const matchLead = (ref: string, domain: string | null) => {
+    // fb:<digits> is the FB profile/page id the reserve link carried: match it in fb_page, else by the checkout email.
+    const matchLead = (ref: string, domain: string | null, email: string | null = null) => {
       const id = ref.replace(/^[a-z]+:/, "");
       const want = tokens(id);
+      const em = email?.toLowerCase() ?? null;
       return leads.find(
         (l) =>
           l.key === id ||
           l.slug === id ||
+          (/^\d{6,}$/.test(id) && l.fbPage?.includes(id)) ||
+          (em && l.email === em) ||
           (domain && l.website?.includes(domain)) ||
           (l.slug && want.size > 1 && [...want].every((t) => tokens(l.slug!).has(t))),
       );
     };
-    const refSource = (ref: string, domain: string | null) => {
-      const l = matchLead(ref, domain);
+    const refSource = (ref: string, domain: string | null, email: string | null = null) => {
+      const l = matchLead(ref, domain, email);
       if (l) return { source: l.source, lead: l };
       if (ref.startsWith("fb:")) return { source: "fb (no lead row)", lead: null };
       if (ref.startsWith("ig:")) return { source: "instagram", lead: null };
@@ -163,13 +179,24 @@ export function newlyupGoal(ROOT: string, nowMs = Date.now()): NewlyUpGoal | nul
 
     const stripe = cache?.stripe ?? null;
     const active = stripe?.subs.filter((s) => s.status === "active") ?? [];
+    // One card per ref (a re-save keeps the first), and none for a ref that is already billing (Ybarra: card, then sub).
+    const firstCard = new Map<string, NonNullable<typeof stripe>["cards"][number]>();
+    for (const c of [...(stripe?.cards ?? [])].sort((a, b) => a.at.localeCompare(b.at)))
+      if (!firstCard.has(c.ref || c.at)) firstCard.set(c.ref || c.at, c);
+    const cards = [...firstCard.values()];
+    const billedRefs = new Set(active.map((s) => s.ref).filter(Boolean));
+    const pending = cards.filter((c) => !billedRefs.has(c.ref));
+    const cardSource = (c: (typeof cards)[number]) => refSource(c.ref, null, c.email ?? null);
+    const subSource = (s: (typeof active)[number]) => refSource(s.ref, s.domain);
 
     const since = (w: GoalWindow) => (w === "all" ? "" : new Date(nowMs - Number(w) * 864e5).toISOString());
     const funnel = {} as Record<GoalWindow, GoalRow[]>;
     for (const w of ["7", "30", "all"] as GoalWindow[]) {
       const from = since(w);
       const rows: GoalRow[] = [];
-      // FB (and site-form) leads: cohort = leads created in the window, and how far each got.
+      // FB (and site-form) leads: cohort = leads created in the window, and how far each got. Card and Paid are the
+      // Stripe events dated in the window, attributed to the lead's source (a card saved this week from a lead met last
+      // month counts this week, as the email rows do).
       const sources = [...new Set(leads.map((l) => l.source))].sort();
       for (const src of sources) {
         const ls = leads.filter((l) => l.source === src && l.created >= from);
@@ -179,8 +206,12 @@ export function newlyupGoal(ROOT: string, nowMs = Date.now()): NewlyUpGoal | nul
           replied: ls.filter((l) => l.replied).length,
           previewSent: ls.filter((l) => l.sent).length,
           previewOpened: ls.filter((l) => l.opened).length,
-          cardSaved: ls.filter((l) => l.card).length,
-          paid: ls.filter((l) => l.paid).length,
+          cardSaved: stripe
+            ? cards.filter((c) => c.at >= from && cardSource(c).lead?.source === src).length
+            : ls.filter((l) => l.card).length,
+          paid: stripe
+            ? active.filter((s) => s.created >= from && subSource(s).lead?.source === src).length
+            : ls.filter((l) => l.paid).length,
         });
       }
       // Email: Instantly's contacted/human-replied counts for the window; card saves and paid from Stripe refs that are
@@ -189,7 +220,7 @@ export function newlyupGoal(ROOT: string, nowMs = Date.now()): NewlyUpGoal | nul
         const iw = cache?.instantly?.[label]?.[w];
         const name = `email ${label}`;
         const cardsN = stripe
-          ? stripe.cards.filter((c) => c.at >= from && campaignOf.get(c.ref) === name).length
+          ? cards.filter((c) => c.at >= from && campaignOf.get(c.ref) === name).length
           : null;
         const paidN = stripe
           ? stripe.subs.filter((s) => s.created >= from && s.status === "active" && campaignOf.get(s.ref) === name)
@@ -213,7 +244,7 @@ export function newlyupGoal(ROOT: string, nowMs = Date.now()): NewlyUpGoal | nul
     }
 
     const clients: NewlyUpGoal["clients"] = active.map((s) => {
-      const { source, lead } = refSource(s.ref, s.domain);
+      const { source, lead } = subSource(s);
       return {
         name: lead?.name ?? s.domain ?? s.ref,
         source,
@@ -222,22 +253,37 @@ export function newlyupGoal(ROOT: string, nowMs = Date.now()): NewlyUpGoal | nul
         note: null,
       };
     });
-    // A lead marked won in freesite.db with no active Stripe sub still shows, flagged.
+    for (const c of pending) {
+      const { source, lead } = cardSource(c);
+      const intro = c.introCents == null ? null : c.introCents / 100;
+      const full = c.fullCents == null ? null : c.fullCents / 100;
+      clients.push({
+        name: lead?.name ?? c.email ?? c.ref,
+        source,
+        since: c.at,
+        amount: intro,
+        note: `card saved, go-live pending${full != null && intro !== full ? ` · $${intro}/mo intro, then $${full}` : ""}`,
+        pending: true,
+      });
+    }
+    // A lead marked won in freesite.db with no Stripe sub or saved card still shows, flagged.
+    const inStripe = new Set(
+      [...active.map((s) => subSource(s).lead?.key), ...pending.map((c) => cardSource(c).lead?.key)].filter(Boolean),
+    );
     for (const l of leads.filter((l) => l.paid)) {
-      const inStripe = active.some((s) => refSource(s.ref, s.domain).lead?.key === l.key);
-      if (!inStripe)
+      if (!inStripe.has(l.key))
         clients.push({
           name: l.name,
           source: l.source,
           since: l.paidAt ?? l.created,
           amount: null,
-          note: stripe ? "won in freesite.db, no active Stripe sub" : "Stripe not read",
+          note: stripe ? "won in freesite.db, no Stripe sub or saved card" : "Stripe not read",
         });
     }
 
     const warm: NewlyUpGoal["warm"] = [
       ...leads
-        .filter((l) => !l.paid && (["engaged", "price-quoted"].includes(l.stage) || l.card))
+        .filter((l) => !l.paid && !inStripe.has(l.key) && (["engaged", "price-quoted"].includes(l.stage) || l.card))
         .map((l) => ({ name: l.name, source: l.source, stage: l.card ? "card saved" : l.stage, at: l.lastAt })),
       ...replies
         .filter((r) => WARM_EMAIL.includes(String(r.cls)))
@@ -249,10 +295,20 @@ export function newlyupGoal(ROOT: string, nowMs = Date.now()): NewlyUpGoal | nul
         })),
     ].sort((a, b) => String(b.at ?? "").localeCompare(String(a.at ?? "")));
 
+    const billed = active.reduce((a, s) => a + s.amountCents, 0) / 100;
     return {
-      paying: stripe ? active.length : null,
-      mrr: stripe ? active.reduce((a, s) => a + s.amountCents, 0) / 100 : null,
-      payingDates: active.map((s) => s.created),
+      paying: stripe ? active.length + pending.length : null,
+      billing: stripe ? active.length : null,
+      cardPending: stripe ? pending.length : null,
+      mrr: stripe ? billed : null,
+      // A card whose plan price couldn't be read (null) makes committed unknown rather than undercounted.
+      committedMrr: stripe && pending.every((c) => c.introCents != null)
+        ? billed + pending.reduce((a, c) => a + c.introCents!, 0) / 100
+        : null,
+      committedFullMrr: stripe && pending.every((c) => c.fullCents != null)
+        ? billed + pending.reduce((a, c) => a + c.fullCents!, 0) / 100
+        : null,
+      payingDates: [...active.map((s) => s.created), ...pending.map((c) => c.at)],
       stripeAt: stripe ? cache!.at : null,
       stripeError: cache?.stripeError ?? (cache ? null : "goal-cache.json not written yet"),
       instantlyAt: cache?.instantly ? cache.at : null,

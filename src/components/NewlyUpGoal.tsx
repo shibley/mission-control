@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useNow } from "./RenderNow";
 import type { GoalRow, GoalStep, GoalWindow, NewlyUpGoal } from "@/lib/newlyupGoal";
 
-// Goal panel at the top of /newlyup (Shib 2026-11-19): 10 paying clients = proof, then 100; Dec 3 checkpoint = 3+.
+// Goal panel at the top of /newlyup (Shib 2026-11-19): 10 clients = proof, then 100; Dec 3 checkpoint = 3+.
+// A client counts once their card is saved (Shib 2026-11-30), billing or not yet live.
 const GOAL = 10;
 const LONG = 100;
 const GOAL_BY = Date.parse("2026-12-31T23:59:59-08:00");
@@ -25,6 +26,7 @@ const ago = (iso: string | null, now: number) => {
   const m = Math.round((now - Date.parse(iso)) / 60e3);
   return m < 60 ? `${m}m ago` : m < 48 * 60 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
 };
+const money = (n: number | null | undefined) => (n == null ? "?" : `$${Math.round(n).toLocaleString("en-US")}`);
 const day = (iso: string | null) =>
   iso
     ? new Date(iso).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" })
@@ -47,7 +49,8 @@ function Fold({ title, count, open, onToggle, children }: { title: string; count
 function Cell({ v, prev }: { v: GoalStep; prev: GoalStep }) {
   if (v === "n/a") return <div className="text-[11px] text-white/25">n/a</div>;
   if (v == null) return <div className="text-[10px] leading-tight text-white/35">not tracked</div>;
-  const pct = typeof prev === "number" && prev > 0 ? Math.round((v / prev) * 100) : null;
+  // Card/Paid are dated events, not the lead cohort, so they can exceed the step before; no % then.
+  const pct = typeof prev === "number" && prev > 0 && v <= prev ? Math.round((v / prev) * 100) : null;
   return (
     <div>
       <div className="text-sm font-semibold tabular-nums">{v}</div>
@@ -99,7 +102,7 @@ export default function NewlyUpGoalPanel({ goal }: { goal: NewlyUpGoal | null | 
     paying == null
       ? "Stripe not read"
       : cpMet
-        ? `on track (${paying}/${CHECKPOINT.need})`
+        ? `${paying}/${CHECKPOINT.need} met`
         : daysToCp >= 0
           ? `${paying}/${CHECKPOINT.need} · need ${CHECKPOINT.need - paying} more in ${daysToCp}d`
           : `missed (${paying}/${CHECKPOINT.need})`;
@@ -125,11 +128,26 @@ export default function NewlyUpGoalPanel({ goal }: { goal: NewlyUpGoal | null | 
         <div>
           <span className="text-3xl font-semibold tabular-nums">{paying ?? "?"}</span>
           <span className="text-lg text-white/40 tabular-nums"> / {GOAL}</span>
-          <span className="ml-2 text-xs text-white/45">paying clients</span>
+          <span className="ml-2 text-xs text-white/45">clients</span>
+          {goal.billing != null && goal.cardPending != null ? (
+            <div className="text-[11px] text-white/45 tabular-nums">
+              {goal.billing} billing · {goal.cardPending} card saved{goal.cardPending ? ", go-live pending" : ""}
+            </div>
+          ) : null}
         </div>
         <div className="text-right">
-          <span className="text-xl font-semibold tabular-nums">{goal.mrr == null ? "?" : `$${goal.mrr.toLocaleString()}`}</span>
-          <span className="ml-1 text-xs text-white/45">MRR</span>
+          <span className="text-xl font-semibold tabular-nums">{money(goal.mrr)}</span>
+          <span className="ml-1 text-xs text-white/45">billed</span>
+          {goal.committedMrr != null ? (
+            <>
+              <span className="text-white/30"> · </span>
+              <span className="text-xl font-semibold tabular-nums">{money(goal.committedMrr)}</span>
+              <span className="ml-1 text-xs text-white/45">committed MRR</span>
+            </>
+          ) : null}
+          {goal.committedFullMrr != null && goal.committedFullMrr !== goal.committedMrr ? (
+            <div className="text-[11px] text-white/40 tabular-nums">{money(goal.committedFullMrr)}/mo once intro offers end</div>
+          ) : null}
         </div>
       </div>
 
@@ -159,7 +177,7 @@ export default function NewlyUpGoalPanel({ goal }: { goal: NewlyUpGoal | null | 
           </div>
         </div>
         <div className={`rounded-md px-2.5 py-1.5 ${cpMet ? "bg-emerald-500/10 text-emerald-200" : "bg-amber-500/10 text-amber-200"}`}>
-          <span className="opacity-70">Dec 3 checkpoint (3+ paying): </span>
+          <span className="opacity-70">Dec 3 checkpoint (3+ clients): </span>
           <span className="font-semibold">{cpLabel}</span>
         </div>
       </div>
@@ -188,12 +206,13 @@ export default function NewlyUpGoalPanel({ goal }: { goal: NewlyUpGoal | null | 
           FB/site-form: leads created in the window and how far each got (a later step counts the earlier ones). Email: Instantly
           contacted + human replies (auto-replies excluded) in the window
           {goal.instantlyAt ? `, read ${ago(goal.instantlyAt, now)}` : ""}
-          {goal.instantlyError ? ` — ${goal.instantlyError}` : ""}; card/paid from Stripe refs. Opened = a non-bot preview view
+          {goal.instantlyError ? ` — ${goal.instantlyError}` : ""}. Card/Paid for every row = Stripe card saves / subs
+          dated in the window, attributed to the lead&apos;s source (so Card can exceed a newer lead cohort). Opened = a non-bot preview view
           (can include our own). C1/C2 emails carry no preview (n/a). % = vs the previous counted step.
         </p>
       </Fold>
 
-      <Fold title="Paying clients by source" count={goal.clients.length ? bySource(goal.clients) : 0} open={!!open.clients} onToggle={() => toggle("clients")}>
+      <Fold title="Clients by source" count={goal.clients.length ? bySource(goal.clients) : 0} open={!!open.clients} onToggle={() => toggle("clients")}>
         {goal.clients.length === 0 ? (
           <p className="text-xs text-white/40">None yet.</p>
         ) : (
@@ -202,7 +221,7 @@ export default function NewlyUpGoalPanel({ goal }: { goal: NewlyUpGoal | null | 
               <li key={i} className="flex items-baseline justify-between gap-2 text-sm">
                 <span className="min-w-0">
                   {c.name} <span className="text-xs text-white/40">· {c.source}</span>
-                  {c.note ? <span className="block text-[11px] text-amber-300">{c.note}</span> : null}
+                  {c.note ? <span className={`block text-[11px] ${c.pending ? "text-sky-300/80" : "text-amber-300"}`}>{c.note}</span> : null}
                 </span>
                 <span className="shrink-0 text-xs text-white/50 tabular-nums">
                   {c.amount == null ? "" : `$${c.amount}/mo · `}since {day(c.since)}
@@ -230,7 +249,7 @@ export default function NewlyUpGoalPanel({ goal }: { goal: NewlyUpGoal | null | 
             ))}
           </ul>
         )}
-        <p className="mt-2 text-[10px] text-white/35">Warm = engaged, price quoted or card saved and not paying; email replies classed buy/positive/price/question.</p>
+        <p className="mt-2 text-[10px] text-white/35">Warm = engaged or price quoted and not yet a client; email replies classed buy/positive/price/question.</p>
       </Fold>
     </section>
   );

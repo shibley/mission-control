@@ -97,7 +97,7 @@ export default function NewlyUp({ initial, renderedAt }: { initial: DashboardDat
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold sm:text-2xl">Newly Up</h1>
-          <p className="text-sm text-white/50 max-sm:text-xs">Free AI-built site for any local business → $99–$297/mo. Goal: 100 sites, upside 1,000.</p>
+          <p className="text-sm text-white/50 max-sm:text-xs">Free website preview for local businesses → $49/mo on their own domain. Goal: 100 clients.</p>
         </div>
         <Link href="/" className="rounded-lg border border-white/15 px-3 py-2 text-sm hover:bg-white/5">
           ← Dashboard

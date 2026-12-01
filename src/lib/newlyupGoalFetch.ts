@@ -47,8 +47,18 @@ export type GoalCache = {
   stripe: {
     /** Non-probe subscriptions tagged metadata.project=freesite (api/_lib/billing.js). */
     subs: { id: string; status: string; created: string; amountCents: number; ref: string; domain: string | null }[];
-    /** Completed mode=setup checkouts (card saved, no charge), non-probe. */
-    cards: { at: string; ref: string }[];
+    /** Completed mode=setup checkouts (card saved, no charge), non-probe. Fields after ref: caches from 2026-12-01 on. */
+    cards: {
+      at: string;
+      ref: string;
+      email?: string | null;
+      customer?: string | null;
+      tier?: string | null;
+      offer?: string | null;
+      /** What go-live will bill per month: the offer's intro price, then the plan price (newlyup billing.js). */
+      introCents?: number | null;
+      fullCents?: number | null;
+    }[];
   } | null;
   stripeError: string | null;
   /** Per campaign label (C1/C2/C4) → window (7/30/all). */
@@ -80,6 +90,21 @@ function cred(ROOT: string, key: string): string | null {
 }
 
 const isProbe = (m: Record<string, string> = {}) => m.probe === "1" || /^probe[:-]/.test(m.nu_ref || "");
+// Our own checkouts: funnel probes and Shib's own address (newlyup billing.js PROBE_EMAIL + shibley@).
+const isOwnEmail = (e: string | null | undefined) => !!e && /^(funnel-probe\+[^@]*@apistatuscheck\.com|shibley@.*)$/i.test(e);
+
+type Billing = {
+  PRICES: Record<string, { amount: number; interval?: string }>;
+  OFFERS: Record<string, { tiers: string[]; intro: number }>;
+};
+// The plan + offer table go-live bills from, so committed MRR is the number Stripe will charge, not a guess.
+async function billingTable(ROOT: string): Promise<Billing | null> {
+  try {
+    return (await import(path.join(ROOT, "newlyup/api/_lib/billing.js"))) as Billing;
+  } catch {
+    return null;
+  }
+}
 
 async function stripeGet(key: string, p: string, params: Record<string, string>) {
   const res = await fetch(`https://api.stripe.com/v1/${p}?${new URLSearchParams(params)}`, {
@@ -99,10 +124,11 @@ async function fetchStripe(ROOT: string): Promise<GoalCache["stripe"]> {
     const j = await stripeGet(key, "subscriptions/search", {
       query: "metadata['project']:'freesite'",
       limit: "100",
+      "expand[]": "data.customer",
       ...(page ? { page } : {}),
     });
     for (const s of j.data) {
-      if (isProbe(s.metadata)) continue;
+      if (isProbe(s.metadata) || !s.livemode || isOwnEmail(s.customer?.email)) continue;
       subs.push({
         id: s.id,
         status: s.status,
@@ -122,6 +148,7 @@ async function fetchStripe(ROOT: string): Promise<GoalCache["stripe"]> {
 
   // Checkout sessions can't be searched by metadata; walk everything since Newly Up's first checkout (late Oct).
   const cards: NonNullable<GoalCache["stripe"]>["cards"] = [];
+  const billing = await billingTable(ROOT);
   let after: string | undefined;
   for (let i = 0; i < 20; i++) {
     const j = await stripeGet(key, "checkout/sessions", {
@@ -131,8 +158,24 @@ async function fetchStripe(ROOT: string): Promise<GoalCache["stripe"]> {
     });
     for (const s of j.data) {
       const m = s.metadata || {};
+      const email = s.customer_details?.email ?? null;
       if (m.project !== "freesite" || s.mode !== "setup" || s.status !== "complete" || isProbe(m)) continue;
-      cards.push({ at: new Date(s.created * 1000).toISOString(), ref: m.nu_ref || "" });
+      if (!s.livemode || isOwnEmail(email)) continue;
+      const tier = m.nu_tier || null;
+      const p = tier ? billing?.PRICES[tier] : undefined;
+      const full = p ? (p.interval === "year" ? p.amount / 12 : p.amount) : null;
+      const o = m.nu_offer ? billing?.OFFERS[m.nu_offer] : undefined;
+      const intro = full == null ? null : o && tier && o.tiers.includes(tier) ? o.intro : full;
+      cards.push({
+        at: new Date(s.created * 1000).toISOString(),
+        ref: m.nu_ref || "",
+        email,
+        customer: typeof s.customer === "string" ? s.customer : null,
+        tier,
+        offer: m.nu_offer || null,
+        introCents: intro == null ? null : Math.round(intro * 100),
+        fullCents: full == null ? null : Math.round(full * 100),
+      });
     }
     if (!j.has_more || !j.data.length) break;
     after = j.data[j.data.length - 1].id;

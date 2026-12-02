@@ -5,6 +5,7 @@ import { useState } from "react";
 import NewlyUpGoalPanel from "./NewlyUpGoal";
 import { RenderNowProvider } from "./RenderNow";
 import NewlyUpEmailPanel from "./NewlyUpEmail";
+import NewlyUpSitesPanel from "./NewlyUpSites";
 import { LeadBoard, LiveOutboxProvider, OutboxPanel, useLiveOutbox } from "./NewlyUpBoard";
 import type { DashboardData } from "@/lib/source";
 
@@ -105,6 +106,7 @@ export default function NewlyUp({ initial, renderedAt }: { initial: DashboardDat
       </div>
 
       <NewlyUpGoalPanel goal={t.goal} />
+      <NewlyUpSitesPanel sites={t.sites} />
       <NewlyUpEmailPanel email={t.email} />
 
       {/* Phones: one compact strip instead of four cards. */}

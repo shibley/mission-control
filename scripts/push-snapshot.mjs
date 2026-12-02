@@ -47,6 +47,14 @@ try {
   console.error(`push-snapshot: goal cache failed — ${e.message}`);
 }
 
+// Visits + leads per client site for the Newly Up "Client sites" panel (Postgres -> cache file, same pattern).
+try {
+  const { refreshSitesCache } = await import("../src/lib/newlyupSitesFetch.ts");
+  console.log(`push-snapshot: ${await refreshSitesCache(ROOT)}`);
+} catch (e) {
+  console.error(`push-snapshot: sites cache failed — ${e.message}`);
+}
+
 const snap = snapshot();
 
 // Mirror the distributionmax slides before the snapshot goes up, so the URLs the

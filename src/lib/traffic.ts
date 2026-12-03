@@ -1,8 +1,16 @@
 import { Pool } from "pg";
 
 // First-party beacon data: analytics.events (written by each site's /api beacon).
-// "Real visitors" = count(distinct session_hash) where not is_bot. All day
-// boundaries are America/Los_Angeles; 7d/30d windows are rolling from now().
+// "Real visitors" = count(distinct session_hash) over page-view rows (PAGE). All
+// day boundaries are America/Los_Angeles; 7d/30d windows are rolling from now().
+//
+// Not page views, excluded everywhere at query time (so history is corrected too):
+// - API calls: path under /api/ with no screen_w. Some sites log server-side API
+//   hits into the same table (mymcptools: /api/v1/servers/:slug/status,
+//   /api/mcp/claude:*, ...; ~1,100 of 1,430 "visitors" on 2026-12-02). A browser
+//   beacon always reports screen_w, which keeps apistatuscheck's real
+//   /api/[slug] status pages counted.
+// - Custom events: /_e/<name> rows (replacedbai, ratedwithai, ...).
 
 const TZ = "America/Los_Angeles";
 const TTL_MS = 5 * 60 * 1000;
@@ -16,6 +24,8 @@ export type SiteSummary = {
   d30: number;
   pageviews7: number;
   bots7: number;
+  api7: number;
+  claudeUser7: number;
 };
 
 export type DayPoint = { day: string; visitors: number; pageviews: number };
@@ -66,6 +76,9 @@ function cached<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return value;
 }
 
+const API = `(starts_with(path, '/api/') and screen_w is null)`;
+const PAGE = `(not is_bot and not starts_with(path, '/_e/') and not ${API})`;
+
 const n = (v: unknown) => Number(v ?? 0);
 
 // Loose index scan over events_site_ts_idx: distinct sites seen in the last 30d
@@ -91,13 +104,15 @@ async function summary(site: string): Promise<SiteSummary> {
        select (date_trunc('day', now() at time zone '${TZ}') at time zone '${TZ}') as today0
      )
      select
-       count(distinct session_hash) filter (where not is_bot and ts >= b.today0) as today,
-       count(distinct session_hash) filter (where not is_bot and ts >= b.today0 - interval '1 day' and ts < b.today0) as yesterday,
-       count(distinct session_hash) filter (where not is_bot and ts >= now() - interval '7 days') as d7,
-       count(distinct session_hash) filter (where not is_bot and ts >= now() - interval '14 days' and ts < now() - interval '7 days') as prev7,
-       count(distinct session_hash) filter (where not is_bot) as d30,
-       count(*) filter (where not is_bot and ts >= now() - interval '7 days') as pageviews7,
-       count(*) filter (where is_bot and ts >= now() - interval '7 days') as bots7
+       count(distinct session_hash) filter (where ${PAGE} and ts >= b.today0) as today,
+       count(distinct session_hash) filter (where ${PAGE} and ts >= b.today0 - interval '1 day' and ts < b.today0) as yesterday,
+       count(distinct session_hash) filter (where ${PAGE} and ts >= now() - interval '7 days') as d7,
+       count(distinct session_hash) filter (where ${PAGE} and ts >= now() - interval '14 days' and ts < now() - interval '7 days') as prev7,
+       count(distinct session_hash) filter (where ${PAGE}) as d30,
+       count(*) filter (where ${PAGE} and ts >= now() - interval '7 days') as pageviews7,
+       count(*) filter (where is_bot and ts >= now() - interval '7 days') as bots7,
+       count(*) filter (where not is_bot and ${API} and ts >= now() - interval '7 days') as api7,
+       count(distinct session_hash) filter (where ua ilike 'Claude-User%' and ts >= now() - interval '7 days') as claude_user7
      from analytics.events, b
      where site = $1 and ts >= now() - interval '30 days'`,
     [site],
@@ -112,6 +127,8 @@ async function summary(site: string): Promise<SiteSummary> {
     d30: n(r.d30),
     pageviews7: n(r.pageviews7),
     bots7: n(r.bots7),
+    api7: n(r.api7),
+    claudeUser7: n(r.claude_user7),
   };
 }
 
@@ -128,7 +145,7 @@ async function daily(site: string): Promise<DayPoint[]> {
               count(distinct session_hash) as visitors,
               count(*) as pageviews
        from analytics.events
-       where site = $1 and not is_bot
+       where site = $1 and ${PAGE}
          and ts >= (((now() at time zone '${TZ}')::date - 29)::timestamp at time zone '${TZ}')
        group by 1
      )
@@ -151,7 +168,7 @@ async function top(site: string, col: (typeof TOP_COLUMNS)[keyof typeof TOP_COLU
   const { rows } = await pool().query(
     `select coalesce(nullif(${col}, ''), '(none)') as key, count(distinct session_hash) as visitors
      from analytics.events
-     where site = $1 and not is_bot and ts >= now() - interval '7 days'
+     where site = $1 and ${PAGE} and ts >= now() - interval '7 days'
      group by 1 order by 2 desc, 1 limit $2`,
     [site, limit],
   );

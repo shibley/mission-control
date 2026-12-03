@@ -53,6 +53,12 @@ function SummaryTable({ sites, selected }: { sites: SiteSummary[]; selected: str
             <th className={th}>7d vs prev 7d</th>
             <th className={th}>Pageviews 7d</th>
             <th className={th}>Bot hits 7d</th>
+            <th className={th} title="Server-logged /api/ requests (no screen size), excluded from visitors and pageviews">
+              API calls 7d
+            </th>
+            <th className={th} title="Distinct Claude-User sessions (assistant fetches / MCP), any path">
+              Claude-User 7d
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -75,6 +81,8 @@ function SummaryTable({ sites, selected }: { sites: SiteSummary[]; selected: str
               </td>
               <td className={`${td} text-white/60`}>{fmt(s.pageviews7)}</td>
               <td className={`${td} text-white/40`}>{fmt(s.bots7)}</td>
+              <td className={`${td} text-white/40`}>{s.api7 ? fmt(s.api7) : "—"}</td>
+              <td className={`${td} text-white/40`}>{s.claudeUser7 ? fmt(s.claudeUser7) : "—"}</td>
             </tr>
           ))}
         </tbody>
@@ -176,11 +184,11 @@ export default function Traffic({ data, selected }: { data: TrafficData; selecte
       <div>
         <h1 className="text-2xl font-semibold">Traffic</h1>
         <p className="mt-1 text-sm text-white/40">
-          First-party beacon, bots excluded. Vercel Web Analytics was removed from aisotools on 2026-11-06 to cut
+          First-party beacon, bots and API calls excluded (API calls shown per site, not counted as visitors). Vercel Web Analytics was removed from aisotools on 2026-11-06 to cut
           cost, so use this tab instead.
         </p>
         <p className="mt-0.5 text-xs text-white/30">
-          real visitors = distinct sessions, not bots · days in PT · 7d/30d rolling · cached 5 min
+          real visitors = distinct sessions with a page view (no bots, no /api/ calls, no /_e/ events) · days in PT · 7d/30d rolling · cached 5 min
           {data.ok ? ` · queried ${when(data.generatedAt)}` : ""}
         </p>
       </div>

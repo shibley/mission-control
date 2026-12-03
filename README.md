@@ -59,6 +59,11 @@ MC_URL=https://mission-control-woad-five.vercel.app
 MC_INGEST_TOKEN=…            # matches the Vercel env var of the same name
 ```
 
+The Traffic tab is the exception: it is not in the snapshot, it queries `analytics.events`
+in Postgres directly, so Vercel needs `ANALYTICS_DATABASE_URL` (same value as `.env.local`,
+Production, sensitive). Without it `/traffic` renders "ANALYTICS_DATABASE_URL is not set" —
+which is what it did from the tab's launch until 2026-12-02.
+
 ### Why the blob keys are versioned
 
 Blob bodies are CDN-served with a floor on the cache TTL, so overwriting one fixed key

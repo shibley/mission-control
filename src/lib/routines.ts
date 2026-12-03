@@ -201,6 +201,8 @@ type RunRow = {
 // "said nothing": the turn ended on NO_REPLY / HEARTBEAT_OK, said nothing at all, or opened with "nothing …".
 const QUIET = /(^|\s)(NO_REPLY|HEARTBEAT_OK)\W*$|^\W*(nothing|no new|no change|no action)\b/i;
 const isQuiet = (s: string | null) => !s || !s.trim() || QUIET.test(s.trim());
+// A script that swallows its own exit code still says so: "… FAILED (exit 1)", or a Node crash ending "Node.js v26.x".
+const SELF_FAILED = /\bFAILED\b|Node\.js v\d+\.\d+\.\d+\s*$/;
 
 function short(model: string) {
   return model.replace(/^anthropic\/|^claude-cli\//, "").replace(/^claude-/, "");
@@ -255,6 +257,8 @@ function cronRoutines(nowMs: number): Routine[] {
     const rs = byJob.get(j.id) ?? [];
     const last = rs[rs.length - 1];
     const fails7 = rs.filter((r) => r.status === "error").length;
+    // Runs recorded ok whose own output reports a failure — the X jobs did this for every run for a week.
+    const selfFailed = rs.filter((r) => r.status === "ok" && r.summary && SELF_FAILED.test(r.summary.trim())).length;
     const skipped7 = rs.filter((r) => r.status === "skipped").length;
     const delivered7 = rs.filter((r) => r.delivered === 1 || r.delivery === "delivered").length;
     const tokens7 = rs.reduce((a, r) => a + (r.tokens ?? 0), 0);
@@ -296,6 +300,9 @@ function cronRoutines(nowMs: number): Routine[] {
       why = lastErrored
         ? `last run errored: ${snippet(last?.error ?? st.lastError, 120) ?? "?"}${fails7 > 1 ? ` · ${fails7} failures in 7d` : ""}`
         : `${fails7} failures in 7d${top ? ` — mostly ${top}` : ""}`;
+    } else if (selfFailed >= 2) {
+      verdict = "Failing";
+      why = `${selfFailed} of ${rs.length} runs recorded ok but their output reports FAILED / a crash`;
     } else if (deliveryFails.length) {
       verdict = "Not delivering";
       why = `${deliveryFails.length} run(s) failed to deliver: ${snippet(deliveryFails[deliveryFails.length - 1].deliveryError, 100) ?? "not delivered"}`;
@@ -387,6 +394,14 @@ function mtime(file: string | undefined): number | null {
   }
 }
 
+function fileSize(file: string | undefined): number {
+  try {
+    return file ? fs.statSync(file).size : 0;
+  } catch {
+    return 0;
+  }
+}
+
 function launchdRoutines(nowMs: number): Routine[] {
   const dir = path.join(os.homedir(), "Library/LaunchAgents");
   let files: string[] = [];
@@ -415,7 +430,8 @@ function launchdRoutines(nowMs: number): Routine[] {
     const runs = info.match(/^\s*runs = (\d+)/m)?.[1];
     const keepAlive = Boolean(p.KeepAlive);
     const log = p.StandardOutPath;
-    const lastMs = mtime(log);
+    // An empty stdout log says nothing about when the job ran (cron-delivery-resend writes its own log elsewhere).
+    const lastMs = fileSize(log) ? mtime(log) : null;
     const schedule = keepAlive
       ? "always on (KeepAlive)"
       : p.StartInterval
@@ -436,9 +452,11 @@ function launchdRoutines(nowMs: number): Routine[] {
     } else if (exitCode !== null && exitCode !== 0) {
       verdict = "Failing";
       why = `last exit code ${exitCode}`;
-    } else if (!keepAlive && (!lastMs || nowMs - lastMs > 7 * DAY)) {
+    } else if (!keepAlive && lastMs && nowMs - lastMs > 7 * DAY) {
       verdict = "Idle";
-      why = lastMs ? "log untouched for 7d+" : "no log file";
+      why = "log untouched for 7d+";
+    } else if (!keepAlive && !lastMs) {
+      why += " · stdout log empty, last run time unknown";
     }
     const program = (p.ProgramArguments ?? []).join(" ");
     const script = program.match(/[\w./-]+\.(?:mjs|js|sh)\b[^'"]*/)?.[0]?.trim() ?? program;

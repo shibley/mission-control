@@ -24,7 +24,7 @@ const VERDICT_STYLE: Record<Verdict, string> = {
 };
 
 const VERDICT_RULE: Record<Verdict, string> = {
-  Failing: "≥2 failed runs in 7d, or the last run errored",
+  Failing: "≥2 failed runs in 7d (incl. runs whose own output says FAILED), or the last run errored",
   "Not delivering": "ran, but a delivery attempt failed",
   Quiet: "every run in 7d said NO_REPLY / nothing — may not be needed",
   Idle: "disabled, or no runs in 7d",

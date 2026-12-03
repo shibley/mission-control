@@ -243,6 +243,12 @@ export default function Dashboard({ initial }: { initial: DashboardData }) {
             Traffic
           </Link>
           <Link
+            href="/routines"
+            className="rounded-lg border border-violet-400/40 px-2.5 py-1.5 text-xs text-violet-200 hover:bg-white/5 sm:px-3 sm:py-2 sm:text-sm"
+          >
+            Routines
+          </Link>
+          <Link
             href="/shopify"
             className="rounded-lg border border-white/15 px-2.5 py-1.5 text-xs hover:bg-white/5 sm:px-3 sm:py-2 sm:text-sm"
           >

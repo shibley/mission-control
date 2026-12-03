@@ -5,6 +5,7 @@ import { distributionmaxPanel } from "./distributionmax.ts";
 import { researchTab } from "./research.ts";
 import { shopifyTab } from "./shopify.ts";
 import { newlyupTab } from "./newlyup.ts";
+import { routinesTab } from "./routines.ts";
 
 // Local-only dashboard: reads the real memory files in ~/clawd directly.
 // Resolved from cwd rather than from this file's path because Next bundles the
@@ -415,6 +416,8 @@ export function snapshot() {
     researchTab: researchTab(ROOT),
     shopifyTab: shopifyTab(ROOT),
     newlyupTab: newlyupTab(ROOT),
+    // Every scheduled job (OpenClaw crons + com.bity.* launchd) with 7d runs/failures/tokens and a verdict. ~0.3s.
+    routinesTab: routinesTab(),
   };
 }
 

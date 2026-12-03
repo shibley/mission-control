@@ -54,7 +54,7 @@ function Row({ r }: { r: Routine }) {
   const td = "px-2 py-2 align-top";
   return (
     <tr className="border-b border-white/5">
-      <td className={`${td} min-w-[220px]`}>
+      <td className={`${td} w-[300px] min-w-[220px]`}>
         <div className="font-medium">{r.name}</div>
         <div className="text-[11px] text-white/35">
           {r.kind === "launchd" ? "launchd" : "openclaw cron"} · {r.target}
@@ -79,8 +79,8 @@ function Row({ r }: { r: Routine }) {
           </>
         )}
       </td>
-      <td className={`${td} text-right text-xs tabular-nums`}>{tokens(r.tokens7)}</td>
-      <td className={`${td} max-w-[420px] text-[11px] text-white/55`}>
+      <td className={`${td} text-right text-xs whitespace-nowrap tabular-nums`}>{tokens(r.tokens7)}</td>
+      <td className={`${td} min-w-[260px] max-w-[420px] text-[11px] text-white/55`}>
         <div className="line-clamp-3" title={r.lastOutput ?? ""}>
           {r.lastOutput ?? "—"}
         </div>
@@ -96,7 +96,7 @@ function Row({ r }: { r: Routine }) {
 }
 
 function Table({ rows }: { rows: Routine[] }) {
-  const th = "px-2 py-1.5 font-medium";
+  const th = "px-2 py-1.5 font-medium whitespace-nowrap";
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">

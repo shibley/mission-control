@@ -421,11 +421,26 @@ export default function Dashboard({ initial }: { initial: DashboardData }) {
                 {p.billingSource === "shopify-partners-history" ? (
                   <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-white/50">
                     <div className="col-span-2 text-white/40">
-                      Shopify Billing (Partners history, test charges excluded) · cash inferred from the 30-day cycle
+                      Shopify Billing · MRR{" "}
+                      {p.mrrSource === "in-app-ledger"
+                        ? "from Shopify-confirmed billed subs (in-app ledger)"
+                        : "inferred from Partners history"}{" "}
+                      · cash {p.cashSource === "payouts" ? "from logged payouts (gross)" : "inferred from the 30-day cycle"}
                     </div>
                     <div>
                       cash 30d <span className="tabular-nums text-white/80">{money(p.cash30d)}</span>
                     </div>
+                    {p.latestPayout ? (
+                      <div>
+                        last payout{" "}
+                        <span className="tabular-nums text-white/80">{money(p.latestPayout.amountCents / 100)}</span>{" "}
+                        {new Date(p.latestPayout.at).toLocaleDateString("en-US", {
+                          timeZone: "America/Los_Angeles",
+                          month: "short",
+                          day: "numeric",
+                        })}
+                      </div>
+                    ) : null}
                   </dl>
                 ) : (
                 <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-white/50">

@@ -59,6 +59,26 @@ export type ShopifyGate = {
   error: string | null;
 };
 
+export type ShopifyPayout = {
+  at: string;
+  amountCents: number;
+  grossCents: number;
+  currency: string;
+  via: string;
+  txn: string;
+};
+
+/** Money as Shopify itself reports it: payouts logged from PayPal + billed subs from the in-app ledger. */
+export type ShopifyRevenue = {
+  /** Newest payout in memory/data/shopify-payouts.jsonl (scripts/shopify-payout-add.mjs). */
+  latestPayout: ShopifyPayout | null;
+  payoutCount: number;
+  /** Per merchant shop that reached a billing row, from the meter's billedSubs. null = meter has not written it. */
+  subs: { shop: string; state: string; since: string }[] | null;
+  /** Shopify-confirmed paid, still active + installed — what the header counts as MRR. */
+  billed: number;
+};
+
 export type ShopifySprint = { ts: string; score: number; commit: string | null; shipped: string | null };
 
 export type ShopifyApp = {
@@ -67,6 +87,7 @@ export type ShopifyApp = {
   repo: string;
   listing: ShopifyListing;
   gate: ShopifyGate | null;
+  revenue: ShopifyRevenue | null;
   sprints: ShopifySprint[];
 };
 
@@ -263,6 +284,48 @@ function gate(root: string, w: MeterWiring, launched: string | null): ShopifyGat
   return out;
 }
 
+const PAYOUTS_LEDGER = "memory/data/shopify-payouts.jsonl";
+
+function revenue(root: string, w: MeterWiring): ShopifyRevenue {
+  const payouts: ShopifyPayout[] = [];
+  for (const line of readText(path.join(root, PAYOUTS_LEDGER)).split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const p = JSON.parse(line);
+      if (Number.isFinite(Date.parse(p?.at)) && Number.isFinite(p?.amountCents)) payouts.push(p);
+    } catch {
+      // skip
+    }
+  }
+  payouts.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+
+  let subs: ShopifyRevenue["subs"] = null;
+  const lines = readText(path.join(root, w.ledger)).split("\n").filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"billedSubs":[')) continue;
+    try {
+      const snap = JSON.parse(lines[i]);
+      if (Array.isArray(snap.billedSubs)) {
+        // Shop domains stay on this Mac; the pushed snapshot carries a short label.
+        subs = snap.billedSubs.map((x: { shop: string; state: string; since: string }) => ({
+          shop: x.shop.replace(/\.myshopify\.com$/, "").slice(0, 6),
+          state: x.state,
+          since: x.since,
+        }));
+        break;
+      }
+    } catch {
+      // keep looking
+    }
+  }
+  return {
+    latestPayout: payouts[payouts.length - 1] ?? null,
+    payoutCount: payouts.length,
+    subs,
+    billed: subs?.filter((x) => x.state === "billed").length ?? 0,
+  };
+}
+
 function sprints(root: string, prefix: string): ShopifySprint[] {
   const rows: ShopifySprint[] = [];
   for (const line of readText(path.join(root, "memory", "sprint-eval-log.jsonl")).split("\n")) {
@@ -293,6 +356,7 @@ export function shopifyTab(root: string): ShopifyTab {
       repo,
       listing: l,
       gate: w ? gate(root, w, l.launched) : null,
+      revenue: w ? revenue(root, w) : null,
       sprints: w ? sprints(root, w.sprintPrefix) : [],
     };
   });

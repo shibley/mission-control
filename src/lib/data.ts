@@ -91,7 +91,7 @@ export function readIdeas(): IdeasFile {
 
 // ---------- MRR / funnel, from the production-watchdog day files ----------
 
-type WatchdogStripe = Record<string, number | string | null>;
+type WatchdogStripe = Record<string, unknown>;
 type WatchdogFile = {
   generatedAt?: string;
   properties?: Record<
@@ -170,6 +170,10 @@ export function moneyPanel() {
       topReferrers: a?.topReferrers?.slice(0, 4) ?? [],
       // "stripe" unless the watchdog says otherwise (the Shopify app bills via Shopify).
       billingSource: typeof s.source === "string" ? s.source : "stripe",
+      // Shopify bucket only: where its MRR and cash came from, and the newest logged payout.
+      mrrSource: typeof s.mrrSource === "string" ? s.mrrSource : null,
+      cashSource: typeof s.cashSource === "string" ? s.cashSource : null,
+      latestPayout: (s.latestPayout ?? null) as { at: string; amountCents: number; txn: string } | null,
       errors: [...(p.status === "UNAVAILABLE" && p.reason ? [p.reason] : []), ...(p.errors ?? [])],
     };
   });

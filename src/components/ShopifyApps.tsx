@@ -77,6 +77,53 @@ function Stat({ label, value, tone }: { label: string; value: React.ReactNode; t
   );
 }
 
+const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
+const SUB_STATE_TONE: Record<string, string> = {
+  billed: "text-emerald-300",
+  trialing: "text-sky-300",
+  frozen: "text-amber-300",
+};
+
+function Revenue({ r }: { r: NonNullable<ShopifyApp["revenue"]> }) {
+  const p = r.latestPayout;
+  return (
+    <div className="mb-4 rounded-lg border border-white/10 p-3">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-xs font-semibold tracking-wide text-white/70 uppercase">Revenue</h3>
+        <span className="text-[11px] text-white/35">
+          {r.payoutCount} payout{r.payoutCount === 1 ? "" : "s"} logged · shopify-payouts.jsonl
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat
+          label="latest payout (net)"
+          value={p ? usd(p.amountCents) : "—"}
+          tone={p ? "text-emerald-300" : "text-white/70"}
+        />
+        <Stat label="received" value={p ? when(p.at) : "—"} />
+        <Stat label="gross" value={p ? usd(p.grossCents) : "—"} />
+        <Stat label="billed subs (MRR)" value={r.subs ? r.billed : "—"} tone={r.billed ? "text-emerald-300" : "text-white/70"} />
+      </div>
+      {p ? (
+        <p className="mt-2 text-[11px] text-white/35">
+          via {p.via} · txn <span className="font-mono text-white/50">{p.txn}</span>
+        </p>
+      ) : null}
+      {r.subs?.length ? (
+        <ul className="mt-2 space-y-0.5 text-[11px] text-white/50">
+          {r.subs.map((x) => (
+            <li key={`${x.shop}-${x.since}`}>
+              <span className="font-mono text-white/40">{x.shop}…</span>{" "}
+              <span className={SUB_STATE_TONE[x.state] ?? "text-white/50"}>{x.state}</span> since {when(x.since)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 function AppCard({ app }: { app: ShopifyApp }) {
   const l = app.listing;
   // A 429 on the latest refetch is our poll rate, not the listing going down —
@@ -145,6 +192,8 @@ function AppCard({ app }: { app: ShopifyApp }) {
       ) : (
         <p className="mb-4 text-xs text-white/40">No install meter wired for this app yet (METERS in src/lib/shopify.ts).</p>
       )}
+
+      {app.revenue ? <Revenue r={app.revenue} /> : null}
 
       <h3 className="mb-1 text-xs font-semibold text-white/50">Last {app.sprints.length} sprint results</h3>
       <ul className="space-y-1">

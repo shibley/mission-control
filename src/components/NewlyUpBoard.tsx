@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { useNow } from "./RenderNow";
+import { byNeed } from "@/lib/newlyupNeeds";
 import type { LeadMsg, NewlyUpLead, OutboxItem } from "@/lib/newlyup";
 
 // Lead board + approval queue for /newlyup (Shib "go dashboard", 2026-11-18). Drafts live in freesite.db `outbox`;
@@ -1266,6 +1267,7 @@ export function LeadBoard({
   const live = useContext(LiveOutbox);
   const outbox = live?.outbox ?? base;
   const acted = live?.acted ?? new Set<number>();
+  const now = useNow();
   const [showLost, setShowLost] = useState(false);
   // Phones: one expanded row and any number of open sections; "Needs you" starts open, stages start closed.
   const [openRow, setOpenRow] = useState<string | null>(null);
@@ -1347,7 +1349,10 @@ export function LeadBoard({
     (!!l.snoozed ||
       (!!l.waiting && boardColumn(l) !== "Card saved / won" && !l.card_saved) ||
       (ourMove(l) && !liveDraft(l)));
-  const needs = leads.filter((l) => wanted(l) && !waits(l)).sort(byRecent);
+  // Warmest first (lib/newlyupNeeds): carded > they wrote last > they moved this week > cold nudges; never by our notes.
+  const needs = leads
+    .filter((l) => wanted(l) && !waits(l))
+    .sort(byNeed(drafts, now));
   const waiting = leads
     .filter((l) => wanted(l) && waits(l))
     .sort((a, b) =>

@@ -1349,7 +1349,7 @@ export function LeadBoard({
     (!!l.snoozed ||
       (!!l.waiting && boardColumn(l) !== "Card saved / won" && !l.card_saved) ||
       (ourMove(l) && !liveDraft(l)));
-  // Warmest first (lib/newlyupNeeds): carded > they wrote last > they moved this week > cold nudges; never by our notes.
+  // Warmest first (lib/newlyupNeeds): carded > they wrote last > they moved this week > cold pay-link asks > cold nudges; never by our notes.
   const needs = leads
     .filter((l) => wanted(l) && !waits(l))
     .sort(byNeed(drafts, now));

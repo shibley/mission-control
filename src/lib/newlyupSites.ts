@@ -83,7 +83,12 @@ export function newlyupSites(ROOT: string, nowMs = Date.now()): NewlyUpSites | n
       if (!sites.has(slug))
         sites.set(slug, { slug, name: String(r.business || names.get(slug) || slug), group: "paying", status: "card saved · go-live pending", url: `https://newlyup.com/p/${slug}` });
     }
-    for (const r of db.prepare("select slug, name from previews where free_kept_at is not null").all()) {
+    // A lead marked lost isn't a client even if they tapped "Keep it free" (Joyful Home & Life, 12-03).
+    for (const r of db
+      .prepare(
+        "select p.slug, p.name from previews p where p.free_kept_at is not null and not exists (select 1 from leads l where l.preview_slug = p.slug and l.stage = 'lost')"
+      )
+      .all()) {
       const slug = String(r.slug);
       if (!sites.has(slug))
         sites.set(slug, { slug, name: String(r.name || slug), group: "free", status: "kept free", url: `https://newlyup.com/p/${slug}` });

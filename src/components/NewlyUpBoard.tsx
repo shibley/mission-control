@@ -516,6 +516,11 @@ function DraftCard({
             "ml-auto border border-rose-400/30 text-rose-200 hover:bg-rose-500/10",
           )}
         </div>
+      ) : !interactive && ["pending", "failed", "held"].includes(item.status) ? (
+        // Hosted copy has no Approve (Shib 2026-12-15: "whats with all these drafts I cant send?").
+        <div className="mt-3 text-xs text-amber-200/80">
+          Read-only here. To send, reply <span className="font-mono text-amber-100">Send {item.id}</span> on Telegram.
+        </div>
       ) : null}
       {err ? <div className="mt-2 text-xs text-rose-300">{err}</div> : null}
     </Tag>
